@@ -1,26 +1,140 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Mood I: Archival Light Paper */
+  --bg-paper: #F0F1EC;
+  --ink-dark: #18221F;
+
+  /* Mood II: Nocturnal Forest Green */
+  --bg-forest: #060D09;
+  --surface-forest: #0C1811;
+  --ink-mist: #EAEFE9;
+  --ink-sage: #8CA394;
+  --accent-amber: #C5A059;
+
+  /* Stage & Atmospheric Tokens */
+  --vignette-edge: rgba(24, 34, 31, 0.08);
+  --hairline-paper: rgba(24, 34, 31, 0.14);
+  --hairline-forest: rgba(140, 163, 148, 0.18);
+  --burn-progress: 0;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-serif: var(--font-serif), "EB Garamond", Georgia, serif;
+  --font-sans: var(--font-sans), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-paper: var(--bg-paper);
+  --color-ink-dark: var(--ink-dark);
+  --color-forest: var(--bg-forest);
+  --color-surface-forest: var(--surface-forest);
+  --color-ink-mist: var(--ink-mist);
+  --color-ink-sage: var(--ink-sage);
+  --color-accent-amber: var(--accent-amber);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg-paper);
+    color: var(--ink-dark);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(24, 34, 31, 0.28) var(--bg-paper);
+  }
+
+  /* Lenis Smooth Scroll Compatibility */
+  html.lenis,
+  html.lenis body {
+    height: auto;
+  }
+
+  .lenis.lenis-smooth {
+    scroll-behavior: auto !important;
+  }
+
+  .lenis.lenis-smooth [data-lenis-prevent] {
+    overscroll-behavior: contain;
+  }
+
+  .lenis.lenis-stopped {
+    overflow: hidden;
+  }
+
+  body {
+    position: relative;
+    min-height: 100dvh;
+    background-color: var(--bg-paper);
+    color: var(--ink-dark);
+    font-feature-settings: "kern" 1, "liga" 1;
+  }
+
+  /* Subtle Archival Vignette */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 40;
+    background: radial-gradient(
+      ellipse at center,
+      rgba(0, 0, 0, 0) 52%,
+      var(--vignette-edge) 100%
+    );
+  }
+
+  /* Fixed SVG feTurbulence Fractal Noise Film-Grain Overlay */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.4'/%3E%3C/svg%3E");
+  opacity: 0.035;
+  transform: translateZ(0);
+  z-index: 50;
+}
+
+  ::selection {
+    background-color: rgba(197, 160, 89, 0.28);
+    color: inherit;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Smooth Custom Scrollbar (WebKit / Blink) */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(24, 34, 31, 0.24);
+  border-radius: 9999px;
+  transition: background-color 0.25s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(24, 34, 31, 0.48);
+}
+
+/* WebGL curtains.js Stage Layering */
+.curtains-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 20;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }
