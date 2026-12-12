@@ -112,9 +112,24 @@ export function Act1_2_CanopyStage() {
         return;
       }
 
-      // 1. Initial Hero State: Canopy groups positioned off-screen with outer leaf tips peeking in
-      gsap.set(LEFT_CANOPY_IDS, { xPercent: -102, force3D: true });
-      gsap.set(RIGHT_CANOPY_IDS, { xPercent: 102, force3D: true });
+      // 1. Initial Hero State: Outer canopy layers frame the viewport edges while
+      // leaving the center clear for the archival hero wordmark.
+      const isMobile = window.matchMedia("(max-width: 767px)").matches;
+      const initialLeftOffsets = isMobile
+        ? [-32, -29, -26, -24]
+        : [-78, -74, -70, -66];
+      const initialRightOffsets = isMobile
+        ? [32, 29, 26, 24]
+        : [78, 74, 70, 66];
+
+      LEFT_CANOPY_IDS.forEach((id, idx) => {
+        const el = canopyLayer.querySelector(id);
+        if (el) gsap.set(el, { xPercent: initialLeftOffsets[idx], force3D: true });
+      });
+      RIGHT_CANOPY_IDS.forEach((id, idx) => {
+        const el = canopyLayer.querySelector(id);
+        if (el) gsap.set(el, { xPercent: initialRightOffsets[idx], force3D: true });
+      });
       gsap.set(canopyAtmosphere, { autoAlpha: 0 });
 
       // 2. Mount Entrance Animation for Dead-Center Hero Wordmark
@@ -229,20 +244,25 @@ export function Act1_2_CanopyStage() {
       );
 
       // Staggered convergence across the 8 canopy layers driven by data-depth (0.15 -> 0.95)
-      const allCanopyGroups = gsap.utils.toArray<SVGGElement>(
-        [...LEFT_CANOPY_IDS, ...RIGHT_CANOPY_IDS].join(", "),
+      const leftCanopyGroups = gsap.utils.toArray<SVGGElement>(
+        LEFT_CANOPY_IDS.join(", "),
+        canopyLayer
+      );
+      const rightCanopyGroups = gsap.utils.toArray<SVGGElement>(
+        RIGHT_CANOPY_IDS.join(", "),
         canopyLayer
       );
 
-      allCanopyGroups.forEach((groupEl) => {
+      [...leftCanopyGroups, ...rightCanopyGroups].forEach((groupEl) => {
         const depth = parseFloat(groupEl.dataset.depth || "0.5");
         // Foreground (0.95) sweeps faster (0.20s) while deep background (0.15) finishes right at 0.38
         const layerDuration = gsap.utils.clamp(0.2, 0.28, 0.295 - depth * 0.1);
+        const targetX = leftCanopyGroups.includes(groupEl) ? 5 : -5;
 
         masterTl.to(
           groupEl,
           {
-            xPercent: 0,
+            xPercent: targetX,
             duration: layerDuration,
             ease: "power2.inOut",
             force3D: true,

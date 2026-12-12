@@ -250,7 +250,7 @@ export function BanyanVolcanoSvg({ className }: BanyanVolcanoSvgProps) {
         id="banyan-swing-path"
         fill="none"
         stroke="none"
-        d="M 60 90 C 240 270, 470 340, 720 435"
+        d="M 105 118 C 260 255, 470 325, 720 395"
       />
 
       {/* =====================================================================

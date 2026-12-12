@@ -85,7 +85,7 @@ export function Act3_BurnSwingPunch() {
           motionPath: {
             path: swingPath,
             align: swingPath,
-            alignOrigin: [0.5, 0.22],
+            alignOrigin: [0.55, 0.14],
             autoRotate: false,
             start: 0,
             end: 0,
@@ -180,7 +180,7 @@ export function Act3_BurnSwingPunch() {
             motionPath: {
               path: swingPath,
               align: swingPath,
-              alignOrigin: [0.5, 0.22],
+              alignOrigin: [0.55, 0.14],
               autoRotate: false,
             },
             duration: 0.38,
@@ -217,13 +217,16 @@ export function Act3_BurnSwingPunch() {
         );
       }
 
+      const isMobile = window.matchMedia("(max-width: 767px)").matches;
+      const landingDropY = isMobile ? "+=26" : "+=10";
+
       // ---------------------------------------------------------------------
       // PHASE 3 (68%–76%): Volcano Summit Landing
       // ---------------------------------------------------------------------
       masterTl.to(
         gorillaActor,
         {
-          y: "+=18",
+          y: landingDropY,
           duration: 0.08,
           ease: "power3.in",
         },
