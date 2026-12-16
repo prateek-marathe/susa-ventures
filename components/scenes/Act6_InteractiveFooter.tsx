@@ -61,23 +61,24 @@ export function Act6_InteractiveFooter() {
         gsap.set(bgDuplicateVine, { autoAlpha: 0 });
       }
 
-      // Initialize leafy vine rope retracted above the top edge
+      // Initialize leafy vine rope retracted above the top edge (aligned to right hand)
       gsap.set(vineEl, {
         yPercent: -100,
         opacity: 0,
-        transformOrigin: "50% 0%",
+        transformOrigin: "96% 0%",
         force3D: true,
       });
 
       gsap.set(gorillaEl, {
         y: 0,
+        xPercent: 0,
         rotation: 0,
         opacity: 1,
-        transformOrigin: "50% 18%",
+        transformOrigin: "50% 90%",
         force3D: true,
       });
 
-      // Configure anatomical pivot origins on rigged gorilla sub-groups
+      // Configure exact SVG joint pivot origins matching RiggedGorillaSvg viewBox
       const head = gorillaEl.querySelector<SVGGElement>("#gorilla-head");
       const torso = gorillaEl.querySelector<SVGGElement>("#gorilla-torso");
       const armSwing =
@@ -85,42 +86,89 @@ export function Act6_InteractiveFooter() {
       const legs = gorillaEl.querySelector<SVGGElement>("#gorilla-legs");
 
       if (head) {
-        gsap.set(head, { transformOrigin: "50% 80%", rotation: 0 });
+        gsap.set(head, { svgOrigin: "418 248", rotation: 0 });
       }
       if (torso) {
-        gsap.set(torso, { transformOrigin: "50% 85%", y: 0, scaleY: 1 });
+        gsap.set(torso, { svgOrigin: "395 280", y: 0, scaleY: 1 });
       }
       if (armSwing) {
-        gsap.set(armSwing, { transformOrigin: "72% 18%", rotation: 0 });
+        gsap.set(armSwing, { svgOrigin: "436 282", rotation: 0 });
       }
       if (legs) {
-        gsap.set(legs, { transformOrigin: "50% 100%", scaleY: 1 });
+        gsap.set(legs, { svgOrigin: "398 342", scaleY: 1 });
       }
 
-      // Gentle ambient breeze sway on the footer's foliage layers
-      const foliageNodes = gsap.utils.toArray<SVGElement>(
-        ".act6-bg-forest [id*='foliage'], .act6-bg-forest [id*='canopy'], .act6-bg-forest [id*='branch'], .act6-bg-forest [id*='leaf'], .act6-bg-forest [data-foliage]",
+      // Gentle ambient breeze sway on the footer's foliage & bottom leaves
+      const namedFoliageNodes = gsap.utils.toArray<SVGElement>(
+        ".act6-bg-forest [id*='foliage'], .act6-bg-forest [id*='canopy'], .act6-bg-forest [id*='branch'], .act6-bg-forest [id*='leaf'], .act6-bg-forest [id*='leaves'], .act6-bg-forest [id*='fern'], .act6-bg-forest [id*='frond'], .act6-bg-forest [id*='bush'], .act6-bg-forest [id*='shrub'], .act6-bg-forest [id*='grass'], .act6-bg-forest [data-foliage]",
         section
+      );
+
+      // Also capture bottom-floor botanical leaf paths/groups inside DarkForestFooterSvg
+      const forestSvg = section.querySelector<SVGSVGElement>(
+        ".act6-bg-forest svg"
+      );
+      const bottomLeafNodes: SVGElement[] = [];
+      if (forestSvg) {
+        const viewBoxHeight = forestSvg.viewBox?.baseVal?.height || 1000;
+        const viewBoxWidth = forestSvg.viewBox?.baseVal?.width || 1440;
+        const candidates = forestSvg.querySelectorAll<SVGGraphicsElement>(
+          "g > path, g > g"
+        );
+        candidates.forEach((el) => {
+          if (el.id === "footer-vine-rope" || el.closest("#footer-vine-rope")) {
+            return;
+          }
+          try {
+            const bbox = el.getBBox();
+            const isFullBackdrop =
+              bbox.width > viewBoxWidth * 0.92 &&
+              bbox.height > viewBoxHeight * 0.7;
+            const isInBottomZone =
+              bbox.y + bbox.height > viewBoxHeight * 0.62 &&
+              bbox.height < viewBoxHeight * 0.45 &&
+              bbox.width > 12 &&
+              bbox.width < viewBoxWidth * 0.45; // Keeps wide ground layers stationary
+            if (!isFullBackdrop && isInBottomZone) {
+              bottomLeafNodes.push(el);
+            }
+          } catch {
+            // Ignore non-rendered SVG nodes
+          }
+        });
+      }
+
+      const allFoliageNodes = Array.from(
+        new Set<SVGElement>([...namedFoliageNodes, ...bottomLeafNodes])
       );
 
       const mm = gsap.matchMedia();
       const breezeTweens: gsap.core.Tween[] = [];
 
       mm.add("(prefers-reduced-motion: no-preference)", () => {
-        foliageNodes.forEach((node, idx) => {
+        allFoliageNodes.forEach((node, idx) => {
           const isLeft = idx % 2 === 0;
+          const isBottomLeaf = bottomLeafNodes.includes(node);
+
           gsap.set(node, {
-            transformOrigin: isLeft ? "10% 30%" : "90% 30%",
-            rotation: isLeft ? -1.1 : 1.1,
+            transformOrigin: isBottomLeaf
+              ? "50% 100%"
+              : isLeft
+                ? "10% 30%"
+                : "90% 30%",
+            scaleY: isBottomLeaf ? 1.08 : 1,
+            y: isBottomLeaf ? 6 : 0,
+            rotation: isLeft ? -1.2 : 1.2,
           });
 
           const tween = gsap.to(node, {
-            rotation: isLeft ? 1.3 : -1.3,
-            duration: 5.2 + (idx % 4) * 0.65,
+            rotation: isLeft ? 0.55 : -0.55,
+            x: isBottomLeaf ? (isLeft ? 0.6 : -0.6) : 0,
+            duration: 4.4 + (idx % 5) * 0.55,
             ease: "sine.inOut",
             repeat: -1,
             yoyo: true,
-            paused: true,
+            delay: (idx % 6) * 0.25,
           });
 
           breezeTweens.push(tween);
@@ -283,7 +331,7 @@ export function Act6_InteractiveFooter() {
     hoistTimelineRef.current = tl;
 
     // -------------------------------------------------------------------------
-    // PHASE 1 (0s–0.75s — Vine Drops & Gorilla Reaches Up to Grab)
+    // PHASE 1 (0s–0.75s — Vine Drops & Gorilla Rotates Slightly + Reaches Up to Grab)
     // -------------------------------------------------------------------------
     tl.fromTo(
       vineEl,
@@ -297,11 +345,22 @@ export function Act6_InteractiveFooter() {
       0
     );
 
+    // Subtle body rotation toward the vine as the right arm reaches up to clasp it
+    tl.to(
+      gorillaEl,
+      {
+        rotation: -5,
+        duration: 0.5,
+        ease: "power2.out",
+      },
+      0.12
+    );
+
     if (armSwing) {
       tl.to(
         armSwing,
         {
-          rotation: -45,
+          rotation: -138,
           duration: 0.55,
           ease: "power2.out",
         },
@@ -352,9 +411,9 @@ export function Act6_InteractiveFooter() {
       gorillaEl,
       {
         keyframes: [
-          { rotation: -5, duration: 0.38, ease: "sine.inOut" },
-          { rotation: 5, duration: 0.44, ease: "sine.inOut" },
-          { rotation: -2.5, duration: 0.24, ease: "sine.inOut" },
+          { rotation: -6, duration: 0.38, ease: "sine.inOut" },
+          { rotation: 4, duration: 0.44, ease: "sine.inOut" },
+          { rotation: -3, duration: 0.24, ease: "sine.inOut" },
           { rotation: 0, duration: 0.14, ease: "sine.out" },
         ],
       },
@@ -509,12 +568,12 @@ export function Act6_InteractiveFooter() {
       {/* Subtle Top Vignette Blending from Act V */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-10 h-28 bg-gradient-to-b from-[#060D09] to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 z-10 h-28 bg-linear-to-b from-[#060D09] to-transparent"
       />
 
       {/* =====================================================================
           LAYER 2: SYNCED LEAFY VINE ROPE OVERLAY (#footer-vine-rope)
-          Aligned directly above #footer-gorilla's raised swing hand.
+          Aligned directly above #footer-gorilla's raised right hand (x=115).
       ===================================================================== */}
       <div
         aria-hidden="true"
@@ -527,16 +586,16 @@ export function Act6_InteractiveFooter() {
           preserveAspectRatio="xMidYMax slice"
           className="h-[calc(100%-4.4rem)] md:h-[calc(100%-5.6rem)] w-full overflow-visible opacity-0 will-change-transform"
         >
-          {/* Main Braided Forest Vine Stem descending along x=32 (aligned to raised hand) */}
+          {/* Main Braided Forest Vine Stem descending along x=115 (aligned to raised right hand) */}
           <path
-            d="M34 -40 C30 65, 38 165, 32 275 C27 380, 36 485, 31 592"
+            d="M117 -40 C113 65, 121 165, 115 275 C110 380, 119 485, 114 592"
             fill="none"
             stroke="#163022"
             strokeWidth="4.2"
             strokeLinecap="round"
           />
           <path
-            d="M31 -40 C36 72, 28 175, 34 282 C38 388, 29 490, 32 592"
+            d="M114 -40 C119 72, 111 175, 117 282 C121 388, 112 490, 115 592"
             fill="none"
             stroke="#214633"
             strokeWidth="1.8"
@@ -545,19 +604,19 @@ export function Act6_InteractiveFooter() {
 
           {/* Tendrils & Alternating Botanical Vine Leaves */}
           <g fill="#142C20" stroke="#244B37" strokeWidth="0.8">
-            <path d="M32 76 C16 68, 6 54, 4 40 C16 44, 26 56, 32 76 Z" />
-            <path d="M33 132 C50 122, 62 108, 65 94 C52 98, 40 112, 33 132 Z" />
-            <path d="M31 198 C14 190, 4 176, 2 162 C15 166, 25 178, 31 198 Z" />
-            <path d="M34 258 C51 248, 62 234, 65 220 C52 224, 41 238, 34 258 Z" />
-            <path d="M31 324 C15 316, 5 302, 3 288 C15 292, 25 304, 31 324 Z" />
-            <path d="M33 386 C49 376, 60 362, 63 348 C50 352, 39 366, 33 386 Z" />
-            <path d="M31 452 C15 444, 5 430, 3 416 C15 420, 25 432, 31 452 Z" />
-            <path d="M32 512 C48 502, 58 488, 61 474 C49 478, 38 492, 32 512 Z" />
+            <path d="M115 76 C99 68, 89 54, 87 40 C99 44, 109 56, 115 76 Z" />
+            <path d="M116 132 C133 122, 145 108, 148 94 C135 98, 123 112, 116 132 Z" />
+            <path d="M114 198 C97 190, 87 176, 85 162 C98 166, 108 178, 114 198 Z" />
+            <path d="M117 258 C134 248, 145 234, 148 220 C135 224, 124 238, 117 258 Z" />
+            <path d="M114 324 C98 316, 88 302, 86 288 C98 292, 108 304, 114 324 Z" />
+            <path d="M116 386 C132 376, 143 362, 146 348 C133 352, 122 366, 116 386 Z" />
+            <path d="M114 452 C98 444, 88 430, 86 416 C98 420, 108 432, 114 452 Z" />
+            <path d="M115 512 C131 502, 141 488, 144 474 C132 478, 121 492, 115 512 Z" />
           </g>
 
           {/* Grip Knot & Hanging Leaf Tassel at Bottom Tip */}
           <ellipse
-            cx="31.5"
+            cx="114.5"
             cy="594"
             rx="5.5"
             ry="4"
@@ -566,11 +625,11 @@ export function Act6_InteractiveFooter() {
             strokeWidth="1"
           />
           <path
-            d="M31 598 C25 606, 22 614, 24 620 C29 615, 32 607, 31 598 Z"
+            d="M114 598 C108 606, 105 614, 107 620 C112 615, 115 607, 114 598 Z"
             fill="#163022"
           />
           <path
-            d="M32 598 C38 605, 42 612, 41 618 C36 614, 33 606, 32 598 Z"
+            d="M115 598 C121 605, 125 612, 124 618 C119 614, 116 606, 115 598 Z"
             fill="#1D3E2D"
           />
         </svg>

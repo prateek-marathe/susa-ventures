@@ -28,7 +28,7 @@ const CORE_METRICS: CoreMetric[] = [
   },
   {
     index: "03",
-    figure: "~$1M–$5M",
+    figure: "~$5M",
     label: "Typical Initial Check Size",
   },
   {

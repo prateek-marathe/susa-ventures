@@ -6,7 +6,10 @@ import { useGSAP } from "@gsap/react";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { MotionPathPlugin } from "gsap/MotionPathPlugin";
 import { BanyanVolcanoSvg } from "@/components/svg/BanyanVolcanoSvg";
-import { RiggedGorillaSvg } from "@/components/svg/RiggedGorillaSvg";
+import {
+  RiggedGorillaSvg,
+  GorillaPunchFistSvg,
+} from "@/components/svg/RiggedGorillaSvg";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger, MotionPathPlugin);
 
@@ -15,6 +18,7 @@ export function Act3_BurnSwingPunch() {
   const stageWrapperRef = useRef<HTMLDivElement | null>(null);
   const volcanoLayerRef = useRef<HTMLDivElement | null>(null);
   const gorillaActorRef = useRef<HTMLDivElement | null>(null);
+  const punchFistRef = useRef<HTMLDivElement | null>(null);
   const shockwavePrimaryRef = useRef<HTMLSpanElement | null>(null);
   const shockwaveSecondaryRef = useRef<HTMLSpanElement | null>(null);
   const darkVeilRef = useRef<HTMLDivElement | null>(null);
@@ -25,6 +29,7 @@ export function Act3_BurnSwingPunch() {
       const stageWrapper = stageWrapperRef.current;
       const volcanoLayer = volcanoLayerRef.current;
       const gorillaActor = gorillaActorRef.current;
+      const punchFist = punchFistRef.current;
       const shockwavePrimary = shockwavePrimaryRef.current;
       const shockwaveSecondary = shockwaveSecondaryRef.current;
       const darkVeil = darkVeilRef.current;
@@ -34,6 +39,7 @@ export function Act3_BurnSwingPunch() {
         !stageWrapper ||
         !volcanoLayer ||
         !gorillaActor ||
+        !punchFist ||
         !shockwavePrimary ||
         !shockwaveSecondary ||
         !darkVeil
@@ -50,20 +56,43 @@ export function Act3_BurnSwingPunch() {
       );
       const gorillaSwingArm =
         gorillaActor.querySelector<SVGGElement>("#gorilla-arm-swing");
-      const gorillaPunchArm =
-        gorillaActor.querySelector<SVGGElement>("#gorilla-arm-punch");
-      const gorillaLegs =
-        gorillaActor.querySelector<SVGGElement>("#gorilla-legs");
-      const gorillaTorso =
-        gorillaActor.querySelector<SVGGElement>("#gorilla-torso");
 
-      // 1. Clean Archival Light Paper Initial State (No Burn Mask or Ember Ring)
+      // 1. Clean Archival Light Paper Initial State
       gsap.set(stageWrapper, { x: 0, y: 0 });
       gsap.set(volcanoLayer, { opacity: 1 });
       gsap.set(gorillaActor, {
         opacity: 1,
         scale: 1,
         transformOrigin: "50% 55%",
+      });
+
+      // Keep the banyan branch positioned cleanly on the left side
+      if (banyanRootGroup) {
+        gsap.set(banyanRootGroup, {
+          x: -72,
+          transformOrigin: "0% 0%",
+        });
+      }
+
+      // Pin the right arm at its exact SVG shoulder socket (443.5, 272.5) and keep it
+      // in its normal resting pose (no rotation or detachment during swing).
+      if (gorillaSwingArm) {
+        gsap.set(gorillaSwingArm, { clearProps: "transformOrigin" });
+        gsap.set(gorillaSwingArm, {
+          svgOrigin: "443.5 272.5",
+          rotation: 0,
+          scaleX: 1,
+          scaleY: 1,
+          skewX: 0,
+          skewY: 0,
+        });
+      }
+
+      // Separate center punch fist SVG starts hidden at screen center
+      gsap.set(punchFist, {
+        scale: 0.12,
+        opacity: 0,
+        transformOrigin: "50% 50%",
       });
 
       // Keep volcano lava veins hidden at opacity: 0
@@ -82,10 +111,12 @@ export function Act3_BurnSwingPunch() {
         clipPath: "circle(0% at 50% 50%)",
       });
 
-      // Position gorilla actor at top-left start of #banyan-swing-path
+      // Position gorilla actor at top-left start of #banyan-swing-path and measure
+      // horizontal offset so the post-swing drop lands squarely on the mountain center.
+      let centerLandingDeltaX = 0;
       if (swingPath) {
         gsap.set(gorillaActor, {
-          rotation: -18,
+          rotation: -16,
           motionPath: {
             path: swingPath,
             align: swingPath,
@@ -95,16 +126,25 @@ export function Act3_BurnSwingPunch() {
             end: 0,
           },
         });
+
+        const stageRect = stageWrapper.getBoundingClientRect();
+        const totalLen = swingPath.getTotalLength();
+        const endPt = swingPath.getPointAtLength(totalLen);
+        const ctm = swingPath.getScreenCTM();
+        if (ctm && stageRect.width > 0) {
+          const endScreenX = endPt.x * ctm.a + endPt.y * ctm.c + ctm.e;
+          const stageCenterX = stageRect.left + stageRect.width * 0.5;
+          centerLandingDeltaX = stageCenterX - endScreenX;
+        }
       }
 
-      // Subtle ambient sway on the banyan aerial root (paused when offscreen)
+      // Subtle ambient sway on the left banyan aerial root (paused when offscreen)
       const mm = gsap.matchMedia();
       let rootSwayTween: gsap.core.Tween | null = null;
 
       mm.add("(prefers-reduced-motion: no-preference)", () => {
         if (!banyanRootGroup) return;
         gsap.set(banyanRootGroup, {
-          transformOrigin: "0% 0%",
           rotation: -1.4,
         });
         rootSwayTween = gsap.to(banyanRootGroup, {
@@ -137,7 +177,7 @@ export function Act3_BurnSwingPunch() {
       masterTl.to({}, { duration: 1, ease: "none" }, 0);
 
       // ---------------------------------------------------------------------
-      // PHASE 1 (0%–45%): Banyan Root Swing via MotionPathPlugin
+      // PHASE 1 (0%–42%): Banyan Root Swing on Left Branch (Arm Normal & Attached)
       // ---------------------------------------------------------------------
       if (swingPath) {
         masterTl.to(
@@ -149,139 +189,86 @@ export function Act3_BurnSwingPunch() {
               alignOrigin: [0.5, 0.22],
               autoRotate: false,
             },
-            duration: 0.45,
+            duration: 0.42,
             ease: "power1.inOut",
           },
           0
         );
       }
 
-      // Natural pendulum tilt: -18deg -> +12deg -> 0deg
+      // Natural pendulum tilt: -16deg -> +11deg -> 0deg
       masterTl.to(
         gorillaActor,
         {
           keyframes: [
-            { rotation: 12, duration: 0.26, ease: "sine.inOut" },
-            { rotation: 0, duration: 0.19, ease: "power2.out" },
+            { rotation: 11, duration: 0.25, ease: "sine.inOut" },
+            { rotation: 0, duration: 0.17, ease: "power2.out" },
           ],
         },
         0
       );
 
-      // Raised gripping swing arm (-22deg) across the aerial root arc
-      if (gorillaSwingArm) {
-        masterTl.to(
-          gorillaSwingArm,
-          {
-            keyframes: [
-              { rotation: -22, duration: 0.09, ease: "power2.out" },
-              { rotation: -22, duration: 0.27, ease: "none" },
-              { rotation: 4, duration: 0.09, ease: "power2.inOut" },
-            ],
-          },
-          0
-        );
-      }
-
       // ---------------------------------------------------------------------
-      // PHASE 2 (45%–55%): Mountain Peak Landing & Leg Compression
+      // PHASE 2 (42%–55%): Land Squarely on Mountain Center
       // ---------------------------------------------------------------------
       masterTl.to(
         gorillaActor,
         {
+          x: `+=${centerLandingDeltaX}`,
           y: "+=18",
-          duration: 0.06,
-          ease: "power3.in",
+          duration: 0.07,
+          ease: "power2.inOut",
         },
-        0.45
+        0.42
       );
 
-      if (gorillaLegs) {
-        masterTl.to(
-          gorillaLegs,
-          {
-            keyframes: [
-              { scaleY: 0.86, duration: 0.035, ease: "power2.out" },
-              { scaleY: 1, duration: 0.045, ease: "back.out(2)" },
-            ],
-          },
-          0.47
-        );
-      }
-
-      if (gorillaTorso) {
-        masterTl.to(
-          gorillaTorso,
-          {
-            keyframes: [
-              { y: 3, duration: 0.035, ease: "power2.out" },
-              { y: 0, duration: 0.045, ease: "power2.out" },
-            ],
-          },
-          0.47
-        );
-      }
-
-      // ---------------------------------------------------------------------
-      // PHASE 3 (55%–72%): Forward Screen Punch (Toward Viewer at 50%, 50%)
-      // ---------------------------------------------------------------------
-      // Rear back slightly (scale: 0.96), then lunge forward toward the front glass
-      // (scale: 1.32, net y: -12 from landed summit stance) hitting at ~62%
+      // Subtle grounded landing settle (keeps torso, arms & legs unified)
       masterTl.to(
         gorillaActor,
         {
           keyframes: [
-            {
-              scale: 0.96,
-              y: "+=4",
-              duration: 0.05,
-              ease: "power2.out",
-            },
-            {
-              scale: 1.32,
-              y: "-=16",
-              duration: 0.02,
-              ease: "power4.in",
-            },
-            {
-              scale: 1.29,
-              y: "-=1",
-              duration: 0.1,
-              ease: "power2.out",
-            },
+            { scaleY: 0.94, scaleX: 1.03, duration: 0.025, ease: "power2.out" },
+            { scaleY: 1, scaleX: 1, duration: 0.035, ease: "back.out(2)" },
           ],
         },
-        0.55
+        0.49
       );
 
-      // Chamber punch arm back slightly, then drive fist forward across the chest
-      // (rotation: -14deg, scale: 1.45, x: 8, y: -10) straight into the camera lens
-      if (gorillaPunchArm) {
+      // ---------------------------------------------------------------------
+      // PHASE 3 (55%–72%): Arm Scales & Skews Toward Screen Center + Fist Impact
+      // ---------------------------------------------------------------------
+      // Keep shoulder locked at (443.5, 272.5) while foreshortening (scaleX/scaleY)
+      // and angling (skewX/skewY) the forearm & fist directly toward screen center.
+      if (gorillaSwingArm) {
         masterTl.to(
-          gorillaPunchArm,
+          gorillaSwingArm,
           {
+            svgOrigin: "443.5 272.5",
             keyframes: [
+              // Brief anticipation compression before the strike
               {
-                rotation: -38,
-                scale: 0.92,
-                x: -4,
-                y: 4,
-                duration: 0.05,
+                scaleX: 0.92,
+                scaleY: 0.88,
+                skewX: 6,
+                skewY: 3,
+                duration: 0.035,
                 ease: "power2.out",
               },
+              // Explosive foreshortened thrust toward screen center (50%, 50%)
               {
-                rotation: -14,
-                scale: 1.45,
-                x: 8,
-                y: -10,
-                duration: 0.02,
+                scaleX: 1.5,
+                scaleY: 1.36,
+                skewX: -26,
+                skewY: -8,
+                duration: 0.035,
                 ease: "power4.in",
               },
+              // Follow-through hold
               {
-                rotation: -12,
-                scale: 1.42,
-                x: 7,
-                y: -9,
+                scaleX: 1.44,
+                scaleY: 1.32,
+                skewX: -24,
+                skewY: -7,
                 duration: 0.1,
                 ease: "power2.out",
               },
@@ -291,20 +278,31 @@ export function Act3_BurnSwingPunch() {
         );
       }
 
-      // Subtle forward torso lean into the screen strike
-      if (gorillaTorso) {
-        masterTl.to(
-          gorillaTorso,
-          {
-            keyframes: [
-              { rotation: -5, duration: 0.05, ease: "power2.out" },
-              { rotation: 4, duration: 0.02, ease: "power4.in" },
-              { rotation: 2, duration: 0.1, ease: "power2.out" },
-            ],
-          },
-          0.55
-        );
-      }
+      // Subtle body brace as the arm thrusts forward toward the screen
+      masterTl.to(
+        gorillaActor,
+        {
+          keyframes: [
+            { scale: 0.97, duration: 0.035, ease: "power2.out" },
+            { scale: 1.05, duration: 0.035, ease: "power3.in" },
+            { scale: 1.03, duration: 0.1, ease: "power2.out" },
+          ],
+        },
+        0.55
+      );
+
+      // Separate clenched punch fist SVG thrusts forward onto screen center (50%, 50%)
+      masterTl.fromTo(
+        punchFist,
+        { scale: 0.12, opacity: 0 },
+        {
+          keyframes: [
+            { scale: 1.14, opacity: 1, duration: 0.03, ease: "power4.in" },
+            { scale: 1, opacity: 1, duration: 0.1, ease: "back.out(1.6)" },
+          ],
+        },
+        0.59
+      );
 
       // At exact screen-impact frame (~62%): Two concentric shockwave rings
       // expanding directly across the center of the screen (50%, 50%)
@@ -362,7 +360,7 @@ export function Act3_BurnSwingPunch() {
       );
 
       masterTl.to(
-        [volcanoLayer, gorillaActor],
+        [volcanoLayer, gorillaActor, punchFist],
         {
           opacity: 0,
           duration: 0.18,
@@ -408,6 +406,16 @@ export function Act3_BurnSwingPunch() {
           className="pointer-events-none absolute top-[10%] left-[4%] z-20 w-28 md:w-36 text-[#18221F] will-change-[transform,opacity]"
         >
           <RiggedGorillaSvg className="h-auto w-full" />
+        </div>
+
+        {/* Foreground Screen-Punch Fist SVG Centered on Screen (50%, 50%) */}
+        <div
+          ref={punchFistRef}
+          id="gorilla-punch-fist"
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-1/2 z-30 w-[32vmin] min-w-[200px] max-w-[330px] -translate-x-1/2 -translate-y-1/2 text-[#18221F] opacity-0 will-change-[transform,opacity]"
+        >
+          <GorillaPunchFistSvg className="h-auto w-full" />
         </div>
 
         {/* Two Concentric Shockwave Rings Centered Directly Across the Screen (50%, 50%) */}

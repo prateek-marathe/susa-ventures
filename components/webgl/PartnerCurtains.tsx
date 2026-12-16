@@ -2,6 +2,7 @@
 
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -14,6 +15,7 @@ export interface WebGLPartnerCardProps {
   name: string;
   role: string;
   href: string;
+  image?: string;
   scrollVelocityRef?: React.MutableRefObject<number>;
   className?: string;
 }
@@ -28,26 +30,18 @@ const PartnerCurtainsContext =
 
 // ============================================================================
 // CUSTOM GLSL SHADERS — CURTAINS.JS SIMPLE-PLANE + CLOTH CURLS (HOVER-ONLY)
-// - Uses plane.mouseToPlaneCoords(mousePosition) so curls & ripples originate
-//   at the exact cursor coordinates every millisecond across the entire card.
-// - Strictly gated by uHover (lerps 0 -> 1 on pointerenter/move, 1 -> 0 on
-//   pointerleave): zero idle wave loop when not hovering; stops cleanly on leave.
 // ============================================================================
 
 const VERTEX_SHADER = /* glsl */ `
   precision mediump float;
 
-  // Default mandatory variables
   attribute vec3 aVertexPosition;
   attribute vec2 aTextureCoord;
 
   uniform mat4 uMVMatrix;
   uniform mat4 uPMatrix;
-
-  // Texture matrix uniform
   uniform mat4 simplePlaneTextureMatrix;
 
-  // Custom variables
   varying vec3 vVertexPosition;
   varying vec2 vTextureCoord;
 
@@ -60,27 +54,19 @@ const VERTEX_SHADER = /* glsl */ `
   void main() {
     vec3 vertexPosition = aVertexPosition;
 
-    // Distance between this vertex and exact cursor position in plane space (-1..1)
     float distanceFromMouse = distance(uMousePosition, vec2(vertexPosition.x, vertexPosition.y));
-
-    // Traveling wave sinusoid radiating from cursor
     float waveSinusoid = cos(5.5 * (distanceFromMouse - (uTime / 65.0)));
-
-    // Attenuate smoothly based on mouse distance so corners & edges curl locally
     float distanceStrength = (0.42 / (distanceFromMouse + 0.42));
 
-    // Combine base hover presence + movement delta impulse, gated strictly by uHover
     float activeStrength = (0.55 + uMouseMoveStrength * 0.45) * uHover;
     float distortionEffect = distanceStrength * waveSinusoid * activeStrength;
 
-    // Tactile vertical curtain pleats/curls radiating around the pointer
     float curtainCurl = sin((vertexPosition.x - uMousePosition.x) * 8.5 - (uTime / 55.0))
       * cos((vertexPosition.y - uMousePosition.y) * 4.5)
       * distanceStrength
       * 0.35
       * activeStrength;
 
-    // Apply Z-depth wave + subtle XY cloth pull toward cursor (curtains.js simple-plane formula)
     float aspect = uResolution.y > 0.0 ? (uResolution.x / uResolution.y) : 1.0;
     vertexPosition.z += (distortionEffect + curtainCurl) / 22.0;
     vertexPosition.x += (distortionEffect / 28.0) * aspect * (uMousePosition.x - vertexPosition.x);
@@ -88,7 +74,6 @@ const VERTEX_SHADER = /* glsl */ `
 
     gl_Position = uPMatrix * uMVMatrix * vec4(vertexPosition, 1.0);
 
-    // Varyings
     vTextureCoord = (simplePlaneTextureMatrix * vec4(aTextureCoord, 0.0, 1.0)).xy;
     vVertexPosition = vertexPosition;
   }
@@ -105,15 +90,12 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uOpacity;
 
   void main() {
-    // Sample solid dark slate card texture
     vec4 finalColor = texture2D(simplePlaneTexture, vTextureCoord);
 
-    // Tactile curtain fold shadows & crest highlights driven by Z-axis displacement
     float zRelief = vVertexPosition.z * 1.45 * uHover;
     finalColor.rgb -= clamp(-zRelief, 0.0, 0.22);
     finalColor.rgb += clamp(zRelief, 0.0, 0.22);
 
-    // Premultiplied alpha output
     float alpha = finalColor.a * uOpacity;
     gl_FragColor = vec4(finalColor.rgb * alpha, alpha);
   }
@@ -243,18 +225,8 @@ export function PartnerCurtainsProvider({
 }
 
 // ============================================================================
-// EDITORIAL MONOCHROME SLATE / IVORY PORTRAIT & MONOGRAM HELPERS
+// EDITORIAL MONOCHROME SLATE / IVORY PORTRAIT HELPERS
 // ============================================================================
-
-function getInitials(name: string): string {
-  const parts = name
-    .trim()
-    .split(/[\s-]+/)
-    .filter(Boolean);
-  if (parts.length === 0) return "SV";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
 
 function getPartnerVariant(name: string): number {
   const lower = name.toLowerCase();
@@ -320,8 +292,8 @@ function wrapCanvasText(
 }
 
 /**
- * Draws a solid dark-slate portrait medallion with clean ivory silhouette
- * and crisp architectural monogram badge (zero glassmorphism).
+ * Draws a clean circular dark-slate portrait medallion with the partner's photo
+ * (or fallback silhouette) and a 1px edge border.
  */
 function drawSolidSlatePortrait(
   ctx: CanvasRenderingContext2D,
@@ -329,187 +301,166 @@ function drawSolidSlatePortrait(
   cy: number,
   radius: number,
   name: string,
-  monoFont: string
+  portraitImg?: HTMLImageElement | null
 ) {
   const variant = getPartnerVariant(name);
-  const initials = getInitials(name);
 
   ctx.save();
 
-  // 1. Outer Architectural Compass Ring & Cardinal Ticks
-  ctx.strokeStyle = "#313F47";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius + 6, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.strokeStyle = "#485B66";
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 4; i++) {
-    const angle = (i * Math.PI) / 2;
-    const rIn = radius + 3;
-    const rOut = radius + 9;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(angle) * rIn, cy + Math.sin(angle) * rIn);
-    ctx.lineTo(cx + Math.cos(angle) * rOut, cy + Math.sin(angle) * rOut);
-    ctx.stroke();
-  }
-
-  // 2. Solid Deep Slate Circular Aperture (#151C20)
+  // 1. Solid Deep Slate Circular Aperture (#151C20)
   ctx.fillStyle = "#151C20";
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.fill();
 
-  // 3. Clipped Monochrome Ivory Bust Silhouette
+  // 2. Clipped Partner Photo or Fallback Ivory Silhouette
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, radius - 0.5, 0, Math.PI * 2);
   ctx.clip();
 
-  // Subtle architectural crosshair axes
-  ctx.strokeStyle = "#212B31";
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - radius);
-  ctx.lineTo(cx, cy + radius);
-  ctx.moveTo(cx - radius, cy - radius * 0.14);
-  ctx.lineTo(cx + radius, cy - radius * 0.14);
-  ctx.stroke();
+  if (
+    portraitImg &&
+    portraitImg.complete &&
+    portraitImg.naturalWidth > 0 &&
+    portraitImg.naturalHeight > 0
+  ) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
 
-  const headY = cy - radius * 0.16;
-  const headRx = variant === 2 ? radius * 0.245 : radius * 0.26;
-  const headRy = variant === 2 ? radius * 0.31 : radius * 0.32;
-  const shoulderY = cy + radius * 0.44;
-  const shoulderHalfW = variant === 2 ? radius * 0.74 : radius * 0.82;
+    const imgW = portraitImg.naturalWidth;
+    const imgH = portraitImg.naturalHeight;
+    const diameter = radius * 2;
+    const coverScale = Math.max(diameter / imgW, diameter / imgH);
+    const drawW = imgW * coverScale;
+    const drawH = imgH * coverScale;
+    const drawX = cx - drawW * 0.5;
+    // Slight upper-center framing bias so head/eyes stay centered
+    const drawY = cy - radius - (drawH - diameter) * 0.22;
 
-  // Shoulders & tailored jacket silhouette
-  ctx.fillStyle = "#D4DCE1";
-  ctx.beginPath();
-  ctx.moveTo(cx - shoulderHalfW, cy + radius * 1.05);
-  ctx.quadraticCurveTo(
-    cx - shoulderHalfW * 0.92,
-    shoulderY,
-    cx - radius * 0.2,
-    shoulderY - radius * 0.08
-  );
-  ctx.lineTo(cx + radius * 0.2, shoulderY - radius * 0.08);
-  ctx.quadraticCurveTo(
-    cx + shoulderHalfW * 0.92,
-    shoulderY,
-    cx + shoulderHalfW,
-    cy + radius * 1.05
-  );
-  ctx.closePath();
-  ctx.fill();
-
-  // Tailored lapel contour in solid dark slate
-  ctx.strokeStyle = "#1B2328";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(cx - radius * 0.22, shoulderY - radius * 0.06);
-  ctx.lineTo(cx, shoulderY + radius * 0.34);
-  ctx.lineTo(cx + radius * 0.22, shoulderY - radius * 0.06);
-  ctx.stroke();
-
-  // Neck column
-  ctx.fillStyle = "#E4EAEE";
-  ctx.fillRect(
-    cx - radius * 0.115,
-    headY + headRy * 0.72,
-    radius * 0.23,
-    radius * 0.36
-  );
-
-  // Head silhouette
-  ctx.fillStyle = "#F2F5F7";
-  ctx.beginPath();
-  ctx.ellipse(cx, headY, headRx, headRy, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Hair contour
-  ctx.fillStyle = "#BAC5CC";
-  ctx.beginPath();
-  if (variant === 0) {
-    ctx.ellipse(
-      cx - radius * 0.02,
-      headY - headRy * 0.56,
-      headRx * 1.02,
-      headRy * 0.48,
-      -0.08,
-      Math.PI,
-      Math.PI * 2
-    );
-  } else if (variant === 1) {
-    ctx.ellipse(
-      cx,
-      headY - headRy * 0.52,
-      headRx * 1.06,
-      headRy * 0.55,
-      0,
-      Math.PI * 0.95,
-      Math.PI * 2.05
-    );
-  } else if (variant === 2) {
-    ctx.ellipse(
-      cx,
-      headY - headRy * 0.1,
-      headRx * 1.24,
-      headRy * 1.06,
-      0,
-      Math.PI * 0.88,
-      Math.PI * 2.12
-    );
+    ctx.drawImage(portraitImg, drawX, drawY, drawW, drawH);
   } else {
-    ctx.ellipse(
-      cx + radius * 0.01,
-      headY - headRy * 0.58,
-      headRx * 1.01,
-      headRy * 0.44,
-      0.06,
-      Math.PI,
-      Math.PI * 2
+    // Subtle architectural crosshair axes
+    ctx.strokeStyle = "#212B31";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - radius);
+    ctx.lineTo(cx, cy + radius);
+    ctx.moveTo(cx - radius, cy - radius * 0.14);
+    ctx.lineTo(cx + radius, cy - radius * 0.14);
+    ctx.stroke();
+
+    const headY = cy - radius * 0.16;
+    const headRx = variant === 2 ? radius * 0.245 : radius * 0.26;
+    const headRy = variant === 2 ? radius * 0.31 : radius * 0.32;
+    const shoulderY = cy + radius * 0.44;
+    const shoulderHalfW = variant === 2 ? radius * 0.74 : radius * 0.82;
+
+    // Shoulders & tailored jacket silhouette
+    ctx.fillStyle = "#D4DCE1";
+    ctx.beginPath();
+    ctx.moveTo(cx - shoulderHalfW, cy + radius * 1.05);
+    ctx.quadraticCurveTo(
+      cx - shoulderHalfW * 0.92,
+      shoulderY,
+      cx - radius * 0.2,
+      shoulderY - radius * 0.08
     );
+    ctx.lineTo(cx + radius * 0.2, shoulderY - radius * 0.08);
+    ctx.quadraticCurveTo(
+      cx + shoulderHalfW * 0.92,
+      shoulderY,
+      cx + shoulderHalfW,
+      cy + radius * 1.05
+    );
+    ctx.closePath();
+    ctx.fill();
+
+    // Tailored lapel contour in solid dark slate
+    ctx.strokeStyle = "#1B2328";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - radius * 0.22, shoulderY - radius * 0.06);
+    ctx.lineTo(cx, shoulderY + radius * 0.34);
+    ctx.lineTo(cx + radius * 0.22, shoulderY - radius * 0.06);
+    ctx.stroke();
+
+    // Neck column
+    ctx.fillStyle = "#E4EAEE";
+    ctx.fillRect(
+      cx - radius * 0.115,
+      headY + headRy * 0.72,
+      radius * 0.23,
+      radius * 0.36
+    );
+
+    // Head silhouette
+    ctx.fillStyle = "#F2F5F7";
+    ctx.beginPath();
+    ctx.ellipse(cx, headY, headRx, headRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hair contour
+    ctx.fillStyle = "#BAC5CC";
+    ctx.beginPath();
+    if (variant === 0) {
+      ctx.ellipse(
+        cx - radius * 0.02,
+        headY - headRy * 0.56,
+        headRx * 1.02,
+        headRy * 0.48,
+        -0.08,
+        Math.PI,
+        Math.PI * 2
+      );
+    } else if (variant === 1) {
+      ctx.ellipse(
+        cx,
+        headY - headRy * 0.52,
+        headRx * 1.06,
+        headRy * 0.55,
+        0,
+        Math.PI * 0.95,
+        Math.PI * 2.05
+      );
+    } else if (variant === 2) {
+      ctx.ellipse(
+        cx,
+        headY - headRy * 0.1,
+        headRx * 1.24,
+        headRy * 1.06,
+        0,
+        Math.PI * 0.88,
+        Math.PI * 2.12
+      );
+    } else {
+      ctx.ellipse(
+        cx + radius * 0.01,
+        headY - headRy * 0.58,
+        headRx * 1.01,
+        headRy * 0.44,
+        0.06,
+        Math.PI,
+        Math.PI * 2
+      );
+    }
+    ctx.fill();
   }
-  ctx.fill();
 
   ctx.restore(); // End circular aperture clip
 
-  // 4. Crisp 1px Solid Slate-Silver Circular Border
+  // 3. Crisp 1px Solid Slate-Silver Circular Border
   ctx.strokeStyle = "#3E4E57";
   ctx.lineWidth = 1.2;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 5. Solid Dark Slate Monogram Badge (Lower-Right of Portrait Frame)
-  const badgeR = Math.max(13, Math.round(radius * 0.28));
-  const badgeAngle = Math.PI * 0.24;
-  const bx = cx + Math.cos(badgeAngle) * (radius * 0.92);
-  const by = cy + Math.sin(badgeAngle) * (radius * 0.92);
-
-  ctx.fillStyle = "#182024";
-  ctx.beginPath();
-  ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = "#485B66";
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.font = `500 ${Math.max(9, Math.round(badgeR * 0.76))}px ${monoFont}`;
-  ctx.fillStyle = "#F2F5F7";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(initials, bx, by + 0.5);
-
   ctx.restore();
 }
 
 // ============================================================================
-// 2X RETINA OFFSCREEN CANVAS PAINTER — SOLID DARK SLATE CARD (NO GLASSMORPHISM)
+// 2X RETINA OFFSCREEN CANVAS PAINTER — SOLID DARK SLATE CARD
 // ============================================================================
 
 function paintSolidSlateCard(
@@ -519,11 +470,12 @@ function paintSolidSlateCard(
   data: {
     name: string;
     role: string;
+    portraitImg?: HTMLImageElement | null;
   }
 ) {
   const w = Math.max(220, Math.round(widthCss));
   const h = Math.max(280, Math.round(heightCss));
-  const dpr = 2; // 2x Retina sharpness
+  const dpr = 2;
 
   canvas.width = w * dpr;
   canvas.height = h * dpr;
@@ -536,7 +488,7 @@ function paintSolidSlateCard(
 
   const fonts = resolveFontFamilies();
 
-  // 1. Solid Opaque Dark Slate Background (#1E272C — zero translucency / no glass)
+  // 1. Solid Opaque Dark Slate Background (#1E272C)
   ctx.fillStyle = "#1E272C";
   ctx.fillRect(0, 0, w, h);
 
@@ -556,7 +508,7 @@ function paintSolidSlateCard(
     h - inset * 2 - 1
   );
 
-  // 3. Solid Dark-Slate Portrait Artwork + Monogram Badge
+  // 3. Solid Dark-Slate Portrait Artwork
   const portraitRadius = Math.round(Math.min(w * 0.235, h * 0.19));
   const portraitCenterX = w * 0.5;
   const portraitCenterY = Math.round(h * 0.36);
@@ -567,7 +519,7 @@ function paintSolidSlateCard(
     portraitCenterY,
     portraitRadius,
     data.name,
-    fonts.mono
+    data.portraitImg
   );
 
   // 4. Partner Name in EB Garamond (#F2F5F7)
@@ -623,9 +575,15 @@ function paintSolidSlateCard(
 // SOLID DARK SLATE FALLBACK PORTRAIT ARTWORK (WHEN WEBGL IS UNAVAILABLE)
 // ============================================================================
 
-function FallbackPortraitArtwork({ name }: { name: string }) {
+function FallbackPortraitArtwork({
+  name,
+  image,
+}: {
+  name: string;
+  image?: string;
+}) {
   const variant = getPartnerVariant(name);
-  const initials = getInitials(name);
+  const [imgFailed, setImgFailed] = useState(false);
 
   return (
     <div className="relative mx-auto flex h-24 w-24 sm:h-28 sm:w-28 items-center justify-center">
@@ -635,72 +593,47 @@ function FallbackPortraitArtwork({ name }: { name: string }) {
         className="h-full w-full overflow-visible"
       >
         <defs>
-          <clipPath id={`slate-fallback-clip-${variant}-${initials}`}>
+          <clipPath id={`slate-fallback-clip-${variant}`}>
             <circle cx="60" cy="60" r="50" />
           </clipPath>
         </defs>
 
-        <circle
-          cx="60"
-          cy="60"
-          r="56"
-          fill="none"
-          stroke="#313F47"
-          strokeWidth="1"
-        />
-        <line x1="60" y1="1" x2="60" y2="7" stroke="#485B66" strokeWidth="1" />
-        <line
-          x1="60"
-          y1="113"
-          x2="60"
-          y2="119"
-          stroke="#485B66"
-          strokeWidth="1"
-        />
-        <line x1="1" y1="60" x2="7" y2="60" stroke="#485B66" strokeWidth="1" />
-        <line
-          x1="113"
-          y1="60"
-          x2="119"
-          y2="60"
-          stroke="#485B66"
-          strokeWidth="1"
-        />
-
         <circle cx="60" cy="60" r="50" fill="#151C20" />
 
-        <g clipPath={`url(#slate-fallback-clip-${variant}-${initials})`}>
-          <line
-            x1="60"
-            y1="10"
-            x2="60"
-            y2="110"
-            stroke="#212B31"
-            strokeWidth="0.8"
-          />
-          <path
-            d={
-              variant === 2
-                ? "M22 114 C26 84, 46 78, 60 78 C74 78, 94 84, 98 114 Z"
-                : "M18 114 C23 82, 44 77, 60 77 C76 77, 97 82, 102 114 Z"
-            }
-            fill="#D4DCE1"
-          />
-          <path
-            d="M49 78 L60 97 L71 78"
-            fill="none"
-            stroke="#1B2328"
-            strokeWidth="1.5"
-          />
-          <rect x="54" y="62" width="12" height="19" fill="#E4EAEE" />
-          <ellipse
-            cx="60"
-            cy="51"
-            rx={variant === 2 ? "12.5" : "13.2"}
-            ry="16.2"
-            fill="#F2F5F7"
-          />
-        </g>
+        {(!image || imgFailed) && (
+          <g clipPath={`url(#slate-fallback-clip-${variant})`}>
+            <line
+              x1="60"
+              y1="10"
+              x2="60"
+              y2="110"
+              stroke="#212B31"
+              strokeWidth="0.8"
+            />
+            <path
+              d={
+                variant === 2
+                  ? "M22 114 C26 84, 46 78, 60 78 C74 78, 94 84, 98 114 Z"
+                  : "M18 114 C23 82, 44 77, 60 77 C76 77, 97 82, 102 114 Z"
+              }
+              fill="#D4DCE1"
+            />
+            <path
+              d="M49 78 L60 97 L71 78"
+              fill="none"
+              stroke="#1B2328"
+              strokeWidth="1.5"
+            />
+            <rect x="54" y="62" width="12" height="19" fill="#E4EAEE" />
+            <ellipse
+              cx="60"
+              cy="51"
+              rx={variant === 2 ? "12.5" : "13.2"}
+              ry="16.2"
+              fill="#F2F5F7"
+            />
+          </g>
+        )}
 
         <circle
           cx="60"
@@ -712,12 +645,14 @@ function FallbackPortraitArtwork({ name }: { name: string }) {
         />
       </svg>
 
-      <span
-        aria-hidden="true"
-        className="absolute right-1 bottom-1 flex h-7 w-7 items-center justify-center rounded-full border border-[#485B66] bg-[#182024] font-mono text-[10px] font-medium tracking-wider text-[#F2F5F7]"
-      >
-        {initials}
-      </span>
+      {image && !imgFailed && (
+        <img
+          src={image}
+          alt={name}
+          onError={() => setImgFailed(true)}
+          className="pointer-events-none absolute inset-[8.33%] h-[83.33%] w-[83.33%] rounded-full object-cover object-[50%_22%]"
+        />
+      )}
     </div>
   );
 }
@@ -730,6 +665,7 @@ export function WebGLPartnerCard({
   name,
   role,
   href,
+  image,
   className = "",
 }: WebGLPartnerCardProps) {
   const uniqueId = useId();
@@ -738,6 +674,7 @@ export function WebGLPartnerCard({
   const planeWrapperRef = useRef<HTMLDivElement | null>(null);
   const textureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const planeRef = useRef<Plane | null>(null);
+  const loadedImageRef = useRef<HTMLImageElement | null>(null);
 
   const [managedCurtains, setManagedCurtains] = useState<{
     curtains: Curtains | null;
@@ -746,10 +683,6 @@ export function WebGLPartnerCard({
 
   const [isPlaneActive, setIsPlaneActive] = useState(false);
 
-  // Curtains.js mouse tracking & hover-only wave state:
-  // - mousePosition / mouseLastPosition track viewport coordinates every millisecond
-  // - plane.mouseToPlaneCoords(mousePosition) converts exact cursor location into plane space
-  // - targetHover is 1 ONLY while hovering; smoothly damps to 0 on pointerleave
   const interactionRef = useRef({
     isHovered: false,
     targetHover: 0,
@@ -773,40 +706,74 @@ export function WebGLPartnerCard({
     ? contextValue.isSupported
     : managedCurtains.isSupported;
 
+  const paintCardTexture = useCallback(() => {
+    const wrapper = planeWrapperRef.current;
+    const canvas = textureCanvasRef.current;
+    if (!wrapper || !canvas) return;
+
+    const rect = wrapper.getBoundingClientRect();
+    paintSolidSlateCard(canvas, rect.width || 256, rect.height || 320, {
+      name,
+      role,
+      portraitImg: loadedImageRef.current,
+    });
+
+    const plane = planeRef.current;
+    if (plane && plane.textures && plane.textures[0]) {
+      plane.textures[0].needUpdate();
+    }
+  }, [name, role]);
+
+  // Preload partner portrait image and repaint WebGL texture once decoded
+  useEffect(() => {
+    if (!image) {
+      loadedImageRef.current = null;
+      paintCardTexture();
+      return;
+    }
+
+    let cancelled = false;
+    const img = new window.Image();
+    img.crossOrigin = "anonymous";
+
+    img.onload = () => {
+      if (cancelled) return;
+      loadedImageRef.current = img;
+      paintCardTexture();
+    };
+
+    img.onerror = () => {
+      if (cancelled) return;
+      loadedImageRef.current = null;
+      paintCardTexture();
+    };
+
+    img.src = image;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [image, paintCardTexture]);
+
   // Paint 2x Retina solid dark-slate card texture onto <canvas data-sampler="simplePlaneTexture">
   useEffect(() => {
     const wrapper = planeWrapperRef.current;
     const canvas = textureCanvasRef.current;
     if (!wrapper || !canvas) return;
 
-    const paintNow = () => {
-      const rect = wrapper.getBoundingClientRect();
-      paintSolidSlateCard(
-        canvas,
-        rect.width || 256,
-        rect.height || 320,
-        { name, role }
-      );
-
-      const plane = planeRef.current;
-      if (plane && plane.textures && plane.textures[0]) {
-        plane.textures[0].needUpdate();
-      }
-    };
-
-    paintNow();
+    paintCardTexture();
 
     let cancelled = false;
     if (typeof document !== "undefined" && document.fonts?.ready) {
       document.fonts.ready.then(() => {
-        if (!cancelled) paintNow();
+        if (!cancelled) paintCardTexture();
       });
     }
 
     const resizeObserver =
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(() => {
-            paintNow();
+            paintCardTexture();
             const plane = planeRef.current;
             if (plane) {
               plane.resize();
@@ -824,7 +791,7 @@ export function WebGLPartnerCard({
       cancelled = true;
       resizeObserver?.disconnect();
     };
-  }, [name, role, uniqueId]);
+  }, [paintCardTexture, uniqueId]);
 
   // Register WebGL Plane on shared Curtains instance
   useEffect(() => {
@@ -841,7 +808,11 @@ export function WebGLPartnerCard({
     const heightCss = rect.height || 320;
 
     if (canvas.width === 0 || canvas.height === 0) {
-      paintSolidSlateCard(canvas, widthCss, heightCss, { name, role });
+      paintSolidSlateCard(canvas, widthCss, heightCss, {
+        name,
+        role,
+        portraitImg: loadedImageRef.current,
+      });
     }
 
     const planeMouseUniform = new Vec2(0, 0);
@@ -921,7 +892,6 @@ export function WebGLPartnerCard({
     plane.onRender(() => {
       if (!plane) return;
 
-      // Sync WebGL plane position & parent opacity with ScrollTrigger / air-flow wrappers
       plane.updatePosition();
 
       let effectiveOpacity = 1;
@@ -936,18 +906,15 @@ export function WebGLPartnerCard({
 
       const state = interactionRef.current;
 
-      // Smoothly lerp hover envelope: 1.0 when hovering, 0.0 when mouse leaves
       state.currentHover += (state.targetHover - state.currentHover) * 0.08;
       if (!state.isHovered && state.currentHover < 0.0005) {
         state.currentHover = 0;
       }
 
-      // Advance uTime ONLY while hover curls are active (zero idle loop when away)
       if (state.currentHover > 0.0005) {
         state.time += 1.0 + state.deltasApplied * 0.85;
       }
 
-      // Damp movement impulse smoothly (curtains.js deltas damping)
       state.deltasApplied += (state.deltasMax - state.deltasApplied) * 0.04;
       state.deltasMax += (0 - state.deltasMax) * 0.025;
 
@@ -972,7 +939,6 @@ export function WebGLPartnerCard({
     };
   }, [curtains, isSupported, name, role]);
 
-  // Track exact cursor position on every hover millisecond via plane.mouseToPlaneCoords
   const updateCursorFromClientCoords = (
     clientX: number,
     clientY: number,
@@ -1073,7 +1039,7 @@ export function WebGLPartnerCard({
           >
             <div className="pointer-events-none absolute inset-2.5 border border-[#27333A]" />
 
-            <FallbackPortraitArtwork name={name} />
+            <FallbackPortraitArtwork name={name} image={image} />
 
             <h3 className="mt-5 font-serif text-xl sm:text-2xl leading-tight font-normal text-[#F2F5F7]">
               {name}

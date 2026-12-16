@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -17,6 +17,7 @@ interface SusaPartner {
   name: string;
   role: string;
   href: string;
+  image: string;
   revealStart: number;
 }
 
@@ -26,6 +27,7 @@ const SUSA_PARTNERS: SusaPartner[] = [
     name: "Chad Byers",
     role: "General Partner",
     href: "https://x.com/chadbyers",
+    image: "/partners/chad-byers.jpg",
     revealStart: 0.14,
   },
   {
@@ -33,6 +35,7 @@ const SUSA_PARTNERS: SusaPartner[] = [
     name: "Pratyush Buddiga",
     role: "General Partner",
     href: "https://x.com/pratyushbuddiga",
+    image: "/partners/pratyush-buddiga.jpg",
     revealStart: 0.32,
   },
   {
@@ -40,6 +43,7 @@ const SUSA_PARTNERS: SusaPartner[] = [
     name: "Misha Gordon-Rowe",
     role: "Partner",
     href: "https://www.linkedin.com/in/misha-gordonrowe/",
+    image: "/partners/misha-gordon-rowe.jpg",
     revealStart: 0.5,
   },
   {
@@ -47,6 +51,7 @@ const SUSA_PARTNERS: SusaPartner[] = [
     name: "Shaheer Sandhu",
     role: "Partner",
     href: "https://x.com/shaheersan",
+    image: "/partners/shaheer-sandhu.jpg",
     revealStart: 0.68,
   },
 ];
@@ -57,6 +62,8 @@ export function Act4_EruptionCards() {
   const cardSlotRefs = useRef<(HTMLDivElement | null)[]>([]);
   const airFlowWrapperRefs = useRef<(HTMLDivElement | null)[]>([]);
   const scrollVelocityRef = useRef<number>(0);
+  const particleIntensityRef = useRef<number>(0);
+  const [particlesActive, setParticlesActive] = useState(false);
 
   useGSAP(
     () => {
@@ -67,8 +74,6 @@ export function Act4_EruptionCards() {
       const slots = cardSlotRefs.current;
       const airFlowWrappers = airFlowWrapperRefs.current;
 
-      // 1. Initial State: Cards start completely offscreen below the viewport
-      //    so they emerge smoothly upward out of nowhere on scroll (no spinning).
       if (header) {
         gsap.set(header, { opacity: 0, y: 28 });
       }
@@ -82,9 +87,6 @@ export function Act4_EruptionCards() {
         });
       });
 
-      // 2. Continuous Gentle Upward Air-Stream Buoyancy Float
-      //    Once cards emerge into place, they stay suspended and drift softly
-      //    inside the rising air currents (pure vertical laminar flow, zero spin).
       const mm = gsap.matchMedia();
       const airFlowTweens: gsap.core.Tween[] = [];
 
@@ -105,9 +107,6 @@ export function Act4_EruptionCards() {
         });
       });
 
-      // 3. Pinned Scroll Choreography (pin: true, scrub: 1.1, end: "+=300%")
-      //    Cards emerge from below the screen one by one, flowing upward
-      //    and staying suspended in the rising air.
       const masterTl = gsap.timeline({
         scrollTrigger: {
           trigger: section,
@@ -118,25 +117,41 @@ export function Act4_EruptionCards() {
           anticipatePin: 1,
           invalidateOnRefresh: true,
           onUpdate: (self) => {
-            scrollVelocityRef.current = self.getVelocity();
+            const vel = self.getVelocity();
+            scrollVelocityRef.current = vel;
+            // Maintain 0.55 ambient upward air flow when idle, surging to 1.0 on scroll
+            particleIntensityRef.current = Math.min(
+              1,
+              0.55 + Math.abs(vel) / 2000
+            );
           },
-          onEnter: () => airFlowTweens.forEach((t) => t.resume()),
-          onEnterBack: () => airFlowTweens.forEach((t) => t.resume()),
+          onEnter: () => {
+            setParticlesActive(true);
+            particleIntensityRef.current = 0.65;
+            airFlowTweens.forEach((t) => t.resume());
+          },
+          onEnterBack: () => {
+            setParticlesActive(true);
+            particleIntensityRef.current = 0.65;
+            airFlowTweens.forEach((t) => t.resume());
+          },
           onLeave: () => {
             scrollVelocityRef.current = 0;
+            particleIntensityRef.current = 0;
+            setParticlesActive(false);
             airFlowTweens.forEach((t) => t.pause());
           },
           onLeaveBack: () => {
             scrollVelocityRef.current = 0;
+            particleIntensityRef.current = 0;
+            setParticlesActive(false);
             airFlowTweens.forEach((t) => t.pause());
           },
         },
       });
 
-      // Anchor normalized 0.00 -> 1.00 timeline duration
       masterTl.to({}, { duration: 1, ease: "none" }, 0);
 
-      // Quiet editorial header rises smoothly into place (2%–14%)
       if (header) {
         masterTl.to(
           header,
@@ -150,8 +165,6 @@ export function Act4_EruptionCards() {
         );
       }
 
-      // Each solid dark-slate partner card emerges from below the bottom edge
-      // of the viewport (14%, 32%, 50%, 68%) and settles in the flowing air.
       SUSA_PARTNERS.forEach((partner, idx) => {
         const slot = slots[idx];
         if (!slot) return;
@@ -183,12 +196,15 @@ export function Act4_EruptionCards() {
         aria-label="Susa Ventures — Partnership"
         className="relative flex h-screen w-full flex-col justify-center overflow-hidden bg-[#18221F] text-[#EAEFE9] select-none"
       >
-        {/* Rising Air Dots & Micro-Lines Canvas / WebGL Layer */}
+        {/* Rising Air Dots & Micro-Lines Canvas Layer */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-0"
         >
-          <VolcanoParticles scrollVelocityRef={scrollVelocityRef} />
+          <VolcanoParticles
+            intensityRef={particleIntensityRef}
+            isActive={particlesActive}
+          />
         </div>
 
         {/* Clean, Well-Spaced 4-Card Composition Suspended in Flowing Air */}
@@ -224,6 +240,7 @@ export function Act4_EruptionCards() {
                     name={partner.name}
                     role={partner.role}
                     href={partner.href}
+                    image={partner.image}
                     scrollVelocityRef={scrollVelocityRef}
                   />
                 </div>
