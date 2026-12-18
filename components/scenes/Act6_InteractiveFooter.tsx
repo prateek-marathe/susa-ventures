@@ -713,7 +713,7 @@ export function Act6_InteractiveFooter() {
               /
             </span>
 
-            <a
+            {/* <a
               href="https://susaventures.substack.com/"
               target="_blank"
               rel="noopener noreferrer"
@@ -721,7 +721,8 @@ export function Act6_InteractiveFooter() {
             >
               <span>Substack</span>
               <span aria-hidden="true">↗</span>
-            </a>
+            </a> */}
+            <p className="text-[#8CA394]">Designed by <a href="https://impactingminds.com/prateek/prateek" target="_blank" rel="noopener noreferrer" className="text-[#C5A059] hover:text-[#EAEFE9]">Prateek</a></p>
           </nav>
         </div>
       </div>
